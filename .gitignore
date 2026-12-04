@@ -2,7 +2,6 @@ __pycache__/
 *.pyc
 *.pt
 *.pth
-data/
 .env
 .venv/
 data/*.npz
