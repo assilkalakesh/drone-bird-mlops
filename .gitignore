@@ -5,3 +5,5 @@ __pycache__/
 data/
 .env
 .venv/
+data/*.npz
+data/*.csv
