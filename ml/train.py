@@ -13,7 +13,7 @@ What it does
 Settings come from environment variables (defaults in brackets):
   DATA_VERSION [v1]   DATA_DIR [data]   SEED [0]   LR [0.001]   EPOCHS [5]   BATCH_SIZE [32]
   OUT_DIR [artifacts]   MLFLOW_EXPERIMENT [drone-bird]   RUN_NAME []
-  REGISTER [0]  (1 = register the model in the MLflow Model Registry)   MODEL_NAME [drone-bird-classifier]
+  AUTO_PROMOTE [0]  (1 = after training, run ml/promote.py: register the run and move `champion` if the rule passes)
   OOD_PERCENTILE [99]   PRETRAINED [1] (0 = random weights, only for fast tests)   LIMIT [0] (>0 = use only N images per split, tests only)
 MLflow itself uses MLFLOW_TRACKING_URI / MLFLOW_TRACKING_USERNAME / MLFLOW_TRACKING_PASSWORD.
 The script stops if MLFLOW_TRACKING_URI is missing (otherwise the run would stay in a local 'mlruns' folder).
@@ -209,7 +209,7 @@ def main():
     idx = {}
     for s in ("train", "valid", "test"):
         ix = np.flatnonzero(split == s)
-        if limit and limit < len(ix):
+        if limit and limit < len(ix):   # random sample (the file is ordered by class), same every run
             ix = np.sort(np.random.default_rng(seed).choice(ix, limit, replace=False))
         idx[s] = ix
     y = {s: labels[idx[s]].astype(np.float32) for s in idx}
@@ -265,21 +265,15 @@ def main():
                     "threshold": threshold}, out_dir / "ood_stats.pt")
         report = {"params": params, "summary": summary, "valid": valid_m, "test": test_m, "history": history}
         (out_dir / "metrics.json").write_text(json.dumps(report, indent=2))
-        mlflow.log_artifacts(str(out_dir), artifact_path="bundle_files")
-        model_info = mlflow.pytorch.log_model(
-    		model,
-    		name="bundle",
-    		serialization_format="pickle"
-	)
+        mlflow.log_artifacts(str(out_dir), artifact_path="bundle")
         mlflow.log_dict(report, "evaluation/metrics.json")
-
-        if env("REGISTER", 0, int):
-            mv = mlflow.register_model(model_info.model_uri, env("MODEL_NAME", "drone-bird-classifier"))
-            mlflow.set_tag("registered_model_version", str(mv.version))
-            print("registered model version:", mv.version)
 
         print("RUN_ID", run.info.run_id)
         print(f"PRIMARY_METRIC test_balanced_accuracy={summary['test_balanced_accuracy']:.4f}")
+
+    if env("AUTO_PROMOTE", 0, int):   # outside the MLflow run block
+        import promote                # ml/promote.py
+        promote.promote_run(run.info.run_id)
 
 
 if __name__ == "__main__":
