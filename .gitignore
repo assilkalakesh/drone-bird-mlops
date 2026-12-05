@@ -6,3 +6,6 @@ __pycache__/
 .venv/
 data/*.npz
 data/*.csv
+artifacts/
+mlruns/
+mlruns_test/
