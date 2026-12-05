@@ -6,3 +6,11 @@ __pycache__/
 .venv/
 data/*.npz
 data/*.csv
+# Model files and artifacts are not committed (they live in MLflow / DVC)
+*.pt
+*.pth
+artifacts/
+mlruns/
+.env
+.env.*
+__pycache__/

@@ -16,8 +16,7 @@ RUN pip install torch torchvision --index-url https://download.pytorch.org/whl/c
  && pip install -r requirements.txt
 
 # Application code only.
-COPY inference.py api.py ./
-COPY static ./static
+COPY app/ ./
 
 # Run as a non-root user.
 RUN useradd --create-home --uid 10001 appuser \
