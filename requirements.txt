@@ -6,3 +6,4 @@ torch
 torchvision
 pillow
 mlflow==3.18.0
+numpy
