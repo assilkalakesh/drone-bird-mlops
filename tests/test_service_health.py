@@ -59,7 +59,7 @@ class TestStartupFailures:
     def run_import(model_path):
         env = {**os.environ, "MODEL_PATH": str(model_path)}
         return subprocess.run([sys.executable, "-c", "import inference"], cwd=APP_DIR, env=env,
-                              capture_output=True, text=True, timeout=180)
+                              capture_output=True, text=True, timeout=180, check=False)
 
     def test_missing_model_file(self, tmp_path):
         result = self.run_import(tmp_path / "missing.pt")
