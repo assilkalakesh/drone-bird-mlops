@@ -125,8 +125,10 @@ def promote_run(run_id):
     print("MLflow", mlflow.__version__, "->", mlflow.get_tracking_uri(), "| model:", name)
     result = promote(client, name, run_id, float(os.environ.get("QUALITY_FLOOR", 0.97)),
                      float(os.environ.get("MIN_IMPROVEMENT", 0.002)), dry_run, MlflowException)
-    if not dry_run:
+    if not dry_run and result[1] is not None:
         print("files through the champion alias:", verify_download(name, mlflow))
+    elif not dry_run:
+        print("No champion exists yet; download verification skipped.")
     return result
 
 
