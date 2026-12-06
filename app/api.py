@@ -1,6 +1,6 @@
 """FastAPI service for the Drone vs Bird classifier.
 
-Run locally:   uvicorn api:app --port 8000      then open http://127.0.0.1:8000
+Run locally: uvicorn app.api:app --port 8000      then open http://127.0.0.1:8000
 Endpoints:     GET /            web page (upload an image)
                POST /predict    multipart file -> JSON prediction
                GET /health      liveness (the process is up)
@@ -17,7 +17,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image
 
-import inference
+from app import inference
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(message)s")
@@ -25,7 +25,7 @@ log = logging.getLogger("dronebird")
 
 MAX_BYTES = int(os.environ.get("MAX_UPLOAD_MB", 5)) * 1024 * 1024
 MIN_SIDE = 16
-MODEL_VERSION = os.environ.get("MODEL_VERSION", "local-dev")   # later: the MLflow registry version
+MODEL_VERSION = inference.MODEL_VERSION   # later: the MLflow registry version
 Image.MAX_IMAGE_PIXELS = 50_000_000                            # protects against decompression bombs
 
 app = FastAPI(title="Drone vs Bird Classifier")
@@ -44,16 +44,24 @@ def health():
 
 @app.get("/ready")
 def ready():
-    if getattr(inference, "MODEL", None) is None:
-        raise HTTPException(status_code=503, detail="model not loaded")
-    return {"status": "ready", "model_version": MODEL_VERSION}
+    if (
+        getattr(inference, "MODEL", None) is None
+        or getattr(inference, "TRANSFORM", None) is None
+        or getattr(inference, "OOD", None) is None
+        or not getattr(inference, "MODEL_METADATA", None)
+    ):
+        raise HTTPException(status_code=503, detail="model not ready")
+
+    return {
+        "status": "ready",
+        "model_version": inference.MODEL_VERSION,
+    }
 
 
 @app.get("/model-info")
 def model_info():
     return {
-        "model_version": MODEL_VERSION,
-        "source": inference.WEIGHTS_PATH,
+        **inference.MODEL_METADATA,
         **inference.INFO,
         "feature_check": inference.OOD is not None,
         "min_confidence": inference.MIN_CONFIDENCE,
