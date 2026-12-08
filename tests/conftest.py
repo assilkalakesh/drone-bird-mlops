@@ -21,6 +21,7 @@ from make_test_model import build  # noqa: E402
 _FIXTURE_DIR = Path(tempfile.mkdtemp(prefix="dronebird-test-"))
 atexit.register(shutil.rmtree, _FIXTURE_DIR, ignore_errors=True)
 build(_FIXTURE_DIR)
+os.environ["MODEL_SOURCE"] = "local"
 os.environ["MODEL_PATH"] = str(_FIXTURE_DIR / "model.pt")
 os.environ["OOD_PATH"] = str(_FIXTURE_DIR / "ood_stats.pt")
 os.environ["MODEL_VERSION"] = "test-1"
@@ -32,7 +33,9 @@ def client():
 
     import api
 
-    return TestClient(api.app)
+    # "with" runs the app's startup code, which loads the model
+    with TestClient(api.app) as c:
+        yield c
 
 
 @pytest.fixture
