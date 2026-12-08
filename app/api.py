@@ -17,11 +17,10 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import inference
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image
-
-import inference
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(message)s")
@@ -37,7 +36,7 @@ REFRESH_LOCK = threading.Lock()
 async def lifespan(_app):
     try:
         inference.load_approved_model()
-    except Exception:  # noqa: BLE001 - any failure must leave the service alive but NOT ready
+    except Exception:
         log.exception("Could not load the approved model; the service stays NOT ready")
     yield
 
@@ -94,7 +93,7 @@ def refresh(request: Request):
         before = inference.CURRENT["meta"]["model_version"] if inference.CURRENT else None
         try:
             meta = inference.load_approved_model()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.exception("refresh failed; keeping the previous model")
             raise HTTPException(status_code=502,
                                 detail="refresh failed, previous model kept (see logs)") from exc
