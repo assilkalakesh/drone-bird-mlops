@@ -7,3 +7,4 @@ torchvision
 pillow
 mlflow==3.18.0
 numpy
+mlflow-skinny>=3.5,<4
