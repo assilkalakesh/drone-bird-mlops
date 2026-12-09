@@ -1,0 +1,77 @@
+name: Staging
+
+# Runs when a pull request is merged into staging (a push to the staging branch).
+on:
+  push:
+    branches: [staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging
+  cancel-in-progress: false
+
+jobs:
+  staging-validate:
+    name: staging-validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the release candidate image (tagged with the commit)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: drone-bird:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Create a test model
+        run: |
+          mkdir -p ci-model && chmod 777 ci-model
+          docker run --rm -v "$PWD/tests:/work:ro" -v "$PWD/ci-model:/models" \
+            drone-bird:${{ github.sha }} python /work/make_test_model.py /models
+
+      - name: Start the release candidate
+        run: |
+          docker run -d --name staging -p 8000:8000 \
+            -v "$PWD/ci-model:/models:ro" \
+            -e MODEL_SOURCE=local \
+            -e MODEL_PATH=/models/model.pt \
+            -e OOD_PATH=/models/ood_stats.pt \
+            -e MODEL_VERSION="staging-${GITHUB_SHA::7}" \
+            drone-bird:${{ github.sha }}
+
+      - name: Wait until the service is ready
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsS http://localhost:8000/ready > /dev/null; then echo "ready"; exit 0; fi
+            sleep 3
+          done
+          echo "service did not become ready"; exit 1
+
+      - name: Smoke test
+        run: |
+          curl -fsS http://localhost:8000/model-info
+          curl -fsS -F "file=@ci-model/sample.png" http://localhost:8000/predict | tee result.json
+          python3 - << 'PY'
+          import json, os
+          r = json.load(open("result.json"))
+          assert r["label"] in ("bird", "drone", "unknown"), r
+          assert r["model_version"] == "staging-" + os.environ["GITHUB_SHA"][:7], r
+          PY
+          code=$(curl -s -o /dev/null -w "%{http_code}" -F "file=@README.md" http://localhost:8000/predict)
+          echo "text file -> HTTP $code"
+          test "$code" = "400"
+
+      - name: Summary
+        run: |
+          echo "Staging validation passed for commit ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Container logs (on failure)
+        if: failure()
+        run: docker logs staging
