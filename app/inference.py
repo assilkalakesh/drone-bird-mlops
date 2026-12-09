@@ -12,7 +12,7 @@ from torchvision import models, transforms
 DEVICE = "cpu"
 CLASSES = ["bird", "drone"]
 
-MODEL_NAME = os.environ.get("MODEL_NAME", "Drone-Bird-Classifier")  # must match DagsHub exactly
+MODEL_NAME = os.environ.get("MODEL_NAME", "drone-bird-classifier")  # must match DagsHub exactly
 MODEL_ALIAS = os.environ.get("MODEL_ALIAS", "champion")
 MODEL_SOURCE_MODE = os.environ.get("MODEL_SOURCE", "mlflow")  # "mlflow" (production) or "local" (tests)
 

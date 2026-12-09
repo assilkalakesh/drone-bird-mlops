@@ -59,10 +59,13 @@ jobs:
           docker run --rm -v "$PWD/tests:/work:ro" -v "$PWD/ci-model:/models" \
             drone-bird:ci python /work/make_test_model.py /models
 
-      - name: Start the container
+      - name: Start the container (local test model, no MLflow)
         run: |
           docker run -d --name smoke -p 8000:8000 \
             -v "$PWD/ci-model:/models:ro" \
+            -e MODEL_SOURCE=local \
+            -e MODEL_PATH=/models/model.pt \
+            -e OOD_PATH=/models/ood_stats.pt \
             -e MODEL_VERSION="ci-${GITHUB_SHA::7}" \
             drone-bird:ci
 
