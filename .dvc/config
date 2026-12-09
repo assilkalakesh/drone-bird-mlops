@@ -1,0 +1,6 @@
+[core]
+    remote = myazure
+['remote "myazure"']
+    url = azure://dvc/drone-bird
+    account_name = wut2026
+    timeout = 600
