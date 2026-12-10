@@ -1,0 +1,96 @@
+
+name: Continuous Training (CT)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_version:
+        description: "Dataset version to train on"
+        required: true
+        type: choice
+        options:
+          - v1
+          - v2
+
+permissions:
+  contents: read
+
+jobs:
+  train-and-promote:
+    name: Train and evaluate candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    env:
+      # Azure DVC authentication
+      AZURE_STORAGE_ACCOUNT: wut2026
+      AZURE_STORAGE_SAS_TOKEN: ${{ secrets.AZURE_STORAGE_SAS_TOKEN }}
+
+      # MLflow / DagsHub
+      MLFLOW_TRACKING_URI: https://dagshub.com/assilkalakesh/drone-bird-mlops.mlflow
+      MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+      MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+
+      # Training and promotion
+      DATA_VERSION: ${{ inputs.dataset_version }}
+      DATA_DIR: data
+      AUTO_PROMOTE: "1"
+      QUALITY_FLOOR: "0.96"
+      MIN_IMPROVEMENT: "0.002"
+      RUN_NAME: ct-${{ inputs.dataset_version }}-${{ github.run_id }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-dev.txt
+          pip install "dvc[azure]==3.67.1"
+
+      - name: Check required credentials
+        run: |
+          test -n "$AZURE_STORAGE_SAS_TOKEN" || {
+            echo "::error::Missing AZURE_STORAGE_SAS_TOKEN"
+            exit 1
+          }
+          test -n "$MLFLOW_TRACKING_USERNAME" || {
+            echo "::error::Missing MLFLOW_TRACKING_USERNAME"
+            exit 1
+          }
+          test -n "$MLFLOW_TRACKING_PASSWORD" || {
+            echo "::error::Missing MLFLOW_TRACKING_PASSWORD"
+            exit 1
+          }
+
+      - name: Validate code
+        run: |
+          ruff check app tests
+          pytest
+
+      - name: Pull selected dataset from Azure using DVC
+        run: |
+          echo "Selected dataset: $DATA_VERSION"
+          dvc pull "data/dataset_${DATA_VERSION}.npz.dvc"
+          test -s "data/dataset_${DATA_VERSION}.npz"
+          echo "Dataset downloaded and verified."
+
+      - name: Train candidate and apply promotion rules
+        run: |
+          python ml/train.py
+
+      - name: Report result
+        if: always()
+        run: |
+          echo "Dataset version: $DATA_VERSION"
+          echo "Training run: $RUN_NAME"
+          echo "Check the MLflow run and promotion_decision tag for the final decision."
