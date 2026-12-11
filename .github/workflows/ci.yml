@@ -53,11 +53,18 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # The test model is created inside a container and copied out, so no write to a
+      # mounted host folder is needed (no permission problems). The container that
+      # serves the app below still runs as the non-root appuser.
       - name: Create a test model (inside the image)
         run: |
-          mkdir -p ci-model && chmod 777 ci-model
-          docker run --rm -v "$PWD/tests:/work:ro" -v "$PWD/ci-model:/models" \
-            drone-bird:ci python /work/make_test_model.py /models
+          docker create --name modelgen --user root \
+            -v "$PWD/tests:/work:ro" drone-bird:ci \
+            sh -c "mkdir -p /out && python /work/make_test_model.py /out"
+          docker start -a modelgen
+          docker cp modelgen:/out ./ci-model
+          docker rm modelgen
+          ls -la ci-model
 
       - name: Start the container (local test model, no MLflow)
         run: |
@@ -93,4 +100,4 @@ jobs:
 
       - name: Container logs (on failure)
         if: failure()
-        run: docker logs smoke
+        run: docker logs smoke || true
