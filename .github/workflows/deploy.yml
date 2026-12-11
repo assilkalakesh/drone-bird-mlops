@@ -1,0 +1,122 @@
+name: deploy
+
+# Production deployment. Runs when a pull request is merged into main.
+# It can also be started by hand (Actions tab -> deploy -> Run workflow) to redeploy
+# the current main, for example to make the service reload the champion model.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Never run two production deployments at the same time.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: eu-north-1
+  ECR_REPOSITORY: drone-bird-app
+  ECS_CLUSTER: dronw-birs-cluster      # must match the AWS console exactly
+  ECS_SERVICE: drone-bird-service
+  MODEL_NAME: drone-bird-classifier
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # The ECR repository is IMMUTABLE: a tag can be pushed only once.
+      # So the image is tagged with the full commit SHA, and a re-run of the same
+      # commit reuses the image that is already there instead of failing.
+      - name: Build and push the image (tag = commit SHA)
+        id: image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ github.sha }}
+        run: |
+          IMAGE="$REGISTRY/$ECR_REPOSITORY:$TAG"
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+               --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+            echo "Image $TAG is already in ECR, reusing it."
+          else
+            docker build -t "$IMAGE" .
+            docker push "$IMAGE"
+          fi
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Read the current task definition of the service
+        id: td
+        run: |
+          TD_ARN=$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+            --query 'services[0].taskDefinition' --output text)
+          if [ -z "$TD_ARN" ] || [ "$TD_ARN" = "None" ]; then
+            echo "Service $ECS_SERVICE not found in cluster $ECS_CLUSTER" >&2
+            exit 1
+          fi
+          aws ecs describe-task-definition --task-definition "$TD_ARN" \
+            --query taskDefinition > task-definition.json
+          echo "container=$(jq -r '.containerDefinitions[0].name' task-definition.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Put the new image into the task definition
+        id: render
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ steps.td.outputs.container }}
+          image: ${{ steps.image.outputs.image }}
+
+      - name: Deploy to ECS and wait until the service is stable
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          service: ${{ env.ECS_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
+          wait-for-minutes: 20
+
+      - name: Set up Python for the live smoke test
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install smoke test dependencies
+        run: pip install requests pillow mlflow-skinny==2.17.2
+
+      # Waits for /ready, checks that the loaded version is the one behind the
+      # champion alias in the registry, sends a real prediction, and checks that a
+      # bad upload is rejected.
+      - name: Live smoke test against the production URL
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+          MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+          MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+        run: python scripts/smoke_live.py
+
+      - name: Summary
+        if: success()
+        run: |
+          {
+            echo "### Production deployment"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Image: \`${{ steps.image.outputs.image }}\`"
+            echo "- Service: \`$ECS_SERVICE\` in cluster \`$ECS_CLUSTER\`"
+          } >> "$GITHUB_STEP_SUMMARY"
