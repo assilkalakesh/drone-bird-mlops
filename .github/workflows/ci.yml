@@ -56,7 +56,7 @@ jobs:
       - name: Create a test model (inside the image)
         run: |
           mkdir -p ci-model && chmod 777 ci-model
-          docker run --rm -v "$PWD/tests:/work:ro" -v "$PWD/ci-model:/models" \
+          docker run --rm --user 0:0 -v "$PWD/tests:/work:ro" -v "$PWD/ci-model:/models" \
             drone-bird:ci python /work/make_test_model.py /models
 
       - name: Start the container (local test model, no MLflow)
