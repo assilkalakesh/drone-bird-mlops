@@ -53,11 +53,14 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # The helper runs as root so it can always write into the mounted folder.
+      # The container that serves the app below still runs as the non-root appuser.
       - name: Create a test model (inside the image)
         run: |
-          mkdir -p ci-model && chmod 777 ci-model
-          docker run --rm --user 0:0 -v "$PWD/tests:/work:ro" -v "$PWD/ci-model:/models" \
+          mkdir -p ci-model
+          docker run --rm --user root -v "$PWD/tests:/work:ro" -v "$PWD/ci-model:/models" \
             drone-bird:ci python /work/make_test_model.py /models
+          ls -la ci-model
 
       - name: Start the container (local test model, no MLflow)
         run: |
@@ -93,4 +96,4 @@ jobs:
 
       - name: Container logs (on failure)
         if: failure()
-        run: docker logs smoke
+        run: docker logs smoke || true
